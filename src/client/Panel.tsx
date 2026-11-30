@@ -214,28 +214,76 @@ const S = {
     border: '1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.1))',
     borderRadius: 8,
   } as const,
+  // 一行一列，主行（勾选 + 文字）占满剩余宽度，右侧只放上下文下拉。
   modelRow: (on: boolean) =>
     ({
       display: 'flex',
       alignItems: 'center',
-      gap: 10,
-      padding: '9px 10px',
+      gap: 8,
+      padding: '10px 12px',
       borderBottom: '1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.1))',
       cursor: 'pointer',
       opacity: on ? 1 : 0.55,
     }) as const,
   modelRowMain: { display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0, cursor: 'pointer' } as const,
   checkbox: { margin: 0, accentColor: '#c7000b', flex: '0 0 auto' } as const,
-  modelTitleRow: { display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' as const } as const,
-  modelName: { fontSize: 12, fontWeight: 500 } as const,
-  modelId: { fontFamily: 'monospace', fontSize: 11, color: 'var(--dsw-alias-label-secondary, #61666b)' } as const,
-  modelMeta: { fontSize: 11, color: 'var(--dsw-alias-label-secondary, #61666b)' } as const,
-  modelSub: { fontSize: 11, color: 'var(--dsw-alias-label-secondary, #61666b)', marginTop: 2 } as const,
+  // 标题行保持单行：名称、model_id、倍率都不换行；id 太长时用省略号收掉，
+  // 这样无论名字多长，右侧下拉都不会被挤走。
+  modelTitleRow: { display: 'flex', alignItems: 'baseline', gap: 6, minWidth: 0 } as const,
+  modelName: { fontSize: 12, fontWeight: 500, whiteSpace: 'nowrap' as const, flex: '0 0 auto' } as const,
+  modelId: {
+    fontFamily: 'monospace',
+    fontSize: 11,
+    color: 'var(--dsw-alias-label-secondary, #61666b)',
+    whiteSpace: 'nowrap' as const,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    flex: '0 1 auto',
+    minWidth: 0,
+  } as const,
+  modelMeta: { fontSize: 11, color: 'var(--dsw-alias-label-secondary, #61666b)', whiteSpace: 'nowrap' as const, flex: '0 0 auto' } as const,
+  // 副行：图片能力小标签 + 上下文/输出/思考，整体不换行溢出时省略。
+  modelSub: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    fontSize: 11,
+    color: 'var(--dsw-alias-label-secondary, #61666b)',
+    marginTop: 4,
+    lineHeight: '16px',
+    minWidth: 0,
+  } as const,
+  modelSubText: { whiteSpace: 'nowrap' as const, overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 } as const,
+  // 图片能力：一个小圆角标签，支持=淡红底+主色，不支持=灰底灰字。
+  // 「支持图片」4 字、「不支持图片」5 字，宽度不一致会让每行后面的元信息左边缘
+  // 逐行跳动，所以给个固定最小宽度并居中，两种标签占位一样。
+  visionTag: {
+    flex: '0 0 auto',
+    boxSizing: 'border-box' as const,
+    minWidth: 64,
+    textAlign: 'center' as const,
+    fontSize: 10,
+    lineHeight: '15px',
+    padding: '0 6px',
+    borderRadius: 4,
+    whiteSpace: 'nowrap' as const,
+    border: '1px solid transparent',
+  } as const,
+  visionTagOn: {
+    color: 'var(--dsw-alias-brand-primary, #c7000b)',
+    background: 'rgba(199,0,11,.08)',
+    borderColor: 'rgba(199,0,11,.22)',
+  } as const,
+  visionTagOff: {
+    color: 'var(--dsw-alias-label-tertiary, #8b9096)',
+    background: 'var(--dsw-alias-bg-l2, rgba(0,0,0,.04))',
+    borderColor: 'var(--dsw-alias-border-l2, rgba(0,0,0,.08))',
+  } as const,
   capSelect: {
     flex: '0 0 auto',
     fontSize: 11,
-    padding: '2px 4px',
-    borderRadius: 4,
+    padding: '3px 6px',
+    borderRadius: 6,
     border: '1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.1))',
     background: 'transparent',
     color: 'var(--dsw-alias-label-primary, #0f1115)',
@@ -1027,18 +1075,21 @@ export function CodeArtsPanel({ t }: PanelProps) {
                         </span>
                         <span style={S.modelId}>{model.id}</span>
                         {model.ratio && <span style={S.modelMeta}>{model.ratio}</span>}
-                        {supportsImages && (
-                          <span style={S.modelMeta} title={t('models.visionHint')}>
-                            👁
-                          </span>
-                        )}
                       </div>
                       <div style={S.modelSub}>
-                        {t('models.rowMeta', {
-                          context: formatTokens(real),
-                          output: formatTokens(model.maxOutput ?? model.max_output_tokens),
-                          think,
-                        })}
+                        <span
+                          style={{ ...S.visionTag, ...(supportsImages ? S.visionTagOn : S.visionTagOff) }}
+                          title={t('models.visionHint')}
+                        >
+                          {supportsImages ? t('models.visionYes') : t('models.visionNo')}
+                        </span>
+                        <span style={S.modelSubText}>
+                          {t('models.rowMeta', {
+                            context: formatTokens(real),
+                            output: formatTokens(model.maxOutput ?? model.max_output_tokens),
+                            think,
+                          })}
+                        </span>
                       </div>
                     </div>
                   </label>
