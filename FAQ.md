@@ -117,7 +117,22 @@ chat done stream model=GLM-5.2 finish=stop content=0(0段) reasoning=1752(308段
 
 ## 7. 图片发不出去
 
-**只有这几个模型支持图片**：
+先看错误信息，两种情况完全不同：
+
+```
+本轮运行失败pi-ai image input requires the durable attachment service
+```
+
+**这是 0.12.1 及更早版本的 bug，不是模型不支持。** 插件自带的 adapter 没把
+DSH 的附件服务（`ctx.get('attachments')`）接给 `PiAiAdapter`，于是任何带图请求
+在**发出之前**就被上游判成「没有附件服务」。升级到 0.13.0 即可，桥接日志里
+不会留下任何痕迹，这也是它容易被误判成「模型不支持」的原因。
+
+```
+InferHub... 400 / 网关拒绝
+```
+
+**这才可能是模型问题。只有这几个模型支持图片**：
 
 ```
 glm-5.3-flash

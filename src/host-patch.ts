@@ -13,9 +13,30 @@
  */
 
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { ModelInfo } from './models.ts'
 
 const BRIDGE_PORT = 8765
+
+/* 包名必须与 `cordis.patch.yml` 里 insert 的 name 一致，否则 DSH 找不到插件。
+   这里读插件自己的 package.json，而不是硬编码：改成 scoped 包名（或以后再换）
+   时不需要改代码，测试直接跑 src/ 时也能拿到真值。
+   解析起点是本文件所在目录，打包后 `lib/index.js` 与 `package.json` 同级，
+   未打包时 `src/host-patch.ts` 的上一级也是同一个 package.json。 */
+const PACKAGE_NAME: string = (function readPackageName(): string {
+  const here = fileURLToPath(new URL('.', import.meta.url))
+  /* 依次尝试：同级（lib/ 打包产物）、上一级（src/ 源码）。 */
+  for (const candidate of [join(here, 'package.json'), join(here, '..', 'package.json')]) {
+    try {
+      const parsed = JSON.parse(readFileSync(candidate, 'utf8'))
+      if (parsed && typeof parsed.name === 'string' && parsed.name !== '') return parsed.name
+    } catch {
+      /* 换下一个候选；都不行就让下面的兜底抛出来。 */
+    }
+  }
+  throw new Error('dsh-connect-madao: cannot locate package.json to resolve the package name')
+})()
 
 /** YAML 字符串转义（这里只会出现模型名、倍率这类简单文本）。 */
 function q(s: string): string {
@@ -91,9 +112,9 @@ export function buildProviderModel(m: ModelInfo): ProviderModelConfig {
     // 声明 image 输入，让 DSH 自己把「支持图片」的标记画在它管理的右侧位置，
     // 而不是把 👁 拼进 name（那样位置会随名字长度浮动，还容易被截断）。
     //
-    // 代价：DSH 会允许附图。但桥接的 flattenContent 只转发文本，
-    // 所以 server 侧对带图片的请求会返回明确错误，而不是静默丢弃 ——
-    // 见 assertTextOnly()。
+    // 声明后 DSH 会允许附图；桥接把它转成标准 OpenAI 的
+    // `{type:"image_url", image_url:{url:"data:…"}}` 发出去，网关实测能真正识图。
+    // 网关不认的 part（音频、file 等）由 server 侧返回明确错误，而非静默丢内容。
     input: m.supportsImages ? ['text', 'image'] : ['text'],
     reasoningEfforts: false,
   }
@@ -132,7 +153,7 @@ export function renderPatch(models: ModelInfo[]): string {
 # 想强制刷新：删除本文件后重启，或运行 \`dsh-connect-madao models --write\`。
 - insert:
     - id: dsh-connect-madao
-      name: dsh-connect-madao
+      name: ${PACKAGE_NAME}
 - id: llm-pi-ai
   config:
     providers:

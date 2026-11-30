@@ -46,6 +46,8 @@ interface HostModules {
   openAICompletionsApi: () => any
   PiAiAdapter: new (options: any) => any
   resolveRetryPolicy: (config: unknown, path: string) => any
+  /** 把持久化附件的宿主路径映射进当前工具执行世界；缺失时图片仍可转发。 */
+  resolveImageAttachmentAccess?: (attachments: any, mapHostPath: (hostPath: string) => string | undefined, ref: any) => any
 }
 
 let hostPromise: Promise<HostModules> | undefined
@@ -64,8 +66,13 @@ async function loadHost(): Promise<HostModules> {
       openAICompletionsApi: lazyApi.openAICompletionsApi,
       PiAiAdapter: dshPiAi.PiAiAdapter,
       resolveRetryPolicy: dshLlm.resolveRetryPolicy,
+      // 注意：这个函数是**可选**的。老版本 dsh-llm 没有导出它，
+      // 缺失时图片依旧能转发，只是拿不到「归一化副本」的只读路径。
+      resolveImageAttachmentAccess:
+        typeof dshLlm.resolveImageAttachmentAccess === 'function' ? dshLlm.resolveImageAttachmentAccess : undefined,
     }
     for (const [name, value] of Object.entries(modules)) {
+      if (name === 'resolveImageAttachmentAccess') continue
       if (typeof value !== 'function') throw new Error(`native provider: host module is missing ${name}`)
     }
     return modules
@@ -138,7 +145,7 @@ function buildProfile(provider: any, displayNameText: string, retryPolicy: any):
     provider: provider.id,
     displayName: displayNameText,
     streamIdleTimeoutMs: 300_000,
-    // 图片预算沿用宿主默认值；桥接目前只转发文本，但字段必须齐全。
+    // 图片预算沿用宿主默认值；桥接按标准 OpenAI image_url 转发图片。
     maxRequestImageBytes: 20 * 1024 * 1024,
     requestImagePixelBudget: 4 * 1024 * 1024,
     requestImageMaxBytes: 1024 * 1024,
@@ -149,6 +156,32 @@ function buildProfile(provider: any, displayNameText: string, retryPolicy: any):
     modelErrors: new Map(),
     defaultContextWindow: 131_072,
     piProvider: provider,
+  }
+}
+
+/**
+ * 构造 adapter 的图片注入点。
+ *
+ * 抽成独立函数只为一件事：这两个钩子漏传过，症状是**任何**带图请求都被
+ * `PiAiAdapter` 直接拒掉（`pi-ai image input requires the durable attachment
+ * service`），且错误发生在发请求之前，桥接日志里什么都看不到。因此这里必须
+ * 能单测，而不是埋在 `registerNativeProvider` 的闭包里。
+ *
+ * @param ctx   宿主插件 ctx，用 `get()` 取核心服务；缺席时一律降级为 undefined
+ * @param imageAccess 宿主 `dsh-llm` 的 `resolveImageAttachmentAccess`（可选）
+ */
+export function buildImageHooks(ctx: any, imageAccess?: HostModules['resolveImageAttachmentAccess']): {
+  resolveAttachments: () => any
+  resolveImageAccess: (attachments: any, ref: any) => any
+} {
+  return {
+    // `attachments` 由 DSH 核心提供；没装配时返回 undefined，
+    // adapter 会以明确的 UNSUPPORTED_CONTENT 失败，而不是静默丢掉图片。
+    resolveAttachments: () => ctx?.get?.('attachments'),
+    resolveImageAccess: (attachments: any, ref: any) =>
+      typeof imageAccess === 'function'
+        ? imageAccess(attachments, (hostPath: string) => ctx?.get?.('fs')?.processPathFromHostPath?.(hostPath), ref)
+        : undefined,
   }
 }
 
@@ -217,6 +250,12 @@ export async function registerNativeProvider(ctx: any, options: NativeProviderOp
     profiles: () => profiles,
     auth: INERT_AUTH,
     resolveApiKey: async () => 'bridge-local',
+    // 这两个钩子必须自己接：`PiAiAdapter.streamWithSnapshot` 见到任何图片
+    // 内容块时，会先 `this.config.resolveAttachments?.()`，拿不到就抛
+    // `pi-ai image input requires the durable attachment service`（UNSUPPORTED_CONTENT）。
+    //
+    // 上游 `llm-pi-ai` 是用 `ctx.get('attachments')` 接的，我们照着接同一份服务。
+    ...buildImageHooks(ctx, host.resolveImageAttachmentAccess),
   })
 
   // 先注册 adapter，再声明可配置 provider：后者是设置页列出这张卡片的依据。

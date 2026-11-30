@@ -673,9 +673,8 @@ function normalizeRequest(body: ChatRequestBody, models: ModelInfo[]): ChatReque
 }
 
 async function chatCompletion(res: ServerResponse, client: MadaoClient, rawBody: ChatRequestBody, ctxModels: ModelInfo[]): Promise<void> {
-  // 桥接只转发文本。带上图片就明确拒绝，避免 flattenContent 静默吃掉。
-  // 图片（image_url）现在是支持的：网关实测能真正看到图。
-  // 只有音频、file 这类网关不认的 part 才拒绝，避免静默丢内容。
+  // 图片（image_url）是支持的：网关实测能真正看到图。
+  // 只有音频、file 这类网关不认的 part 才拒绝，避免 normalizeContent 静默吃掉。
   const unsupported = hasUnsupportedContent(rawBody.messages)
   if (unsupported) {
     return json(res, 400, {

@@ -34,10 +34,10 @@ export interface ChatRequestBody {
 const DEFAULT_MAX_TOKENS = 65536
 
 /**
- * 检测消息里是否夹带图片 / 非文本内容。
+ * 检测消息里是否夹带网关不认识的内容类型（音频、file 等）。
  *
- * 桥接目前只转发文本：`flattenContent()` 会把 image part 变成空串。
- * 与其静默丢弃（用户以为图发出去了，其实没有），不如明确报错。
+ * `normalizeContent()` 只保留 text 与 image_url，其余 part 会被丢掉。
+ * 与其静默丢弃（用户以为发出去了，其实没有），不如明确报错。
  */
 /**
  * 规范化 content，保留网关能处理的 part。

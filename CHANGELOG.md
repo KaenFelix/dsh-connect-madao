@@ -2,6 +2,64 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 0.13.0 — 2026-11-30
+
+修一个让**图片输入彻底不可用**的回归：发图必定失败，报
+
+```
+本轮运行失败pi-ai image input requires the durable attachment service
+```
+
+而且桥接日志里没有任何记录，所以很容易被误判成「模型不支持图片」。
+
+### 原因
+
+0.12.0 改成由插件自带 adapter（`PiAiAdapter`）注册 provider 后，只传了
+`profiles` / `auth` / `resolveApiKey`，漏掉了 **`resolveAttachments`** 和
+**`resolveImageAccess`** 两个注入点。
+
+上游 `PiAiAdapter.streamWithSnapshot` 处理图片的逻辑是：
+
+```js
+const attachments = containsImage ? this.config.resolveAttachments?.() : undefined
+if (containsImage && attachments === undefined) {
+  throw new LlmError('pi-ai image input requires the durable attachment service', 'UNSUPPORTED_CONTENT')
+}
+```
+
+只要消息里出现图片、而钩子拿不到 DSH 的附件服务，`PiAiAdapter` 就直接在
+**发请求之前**抛错 —— 请求根本没到桥接，所以日志空白，也不会有任何网关侧错误。
+
+`llm-pi-ai` 自己是用 `resolveAttachments: () => ctx.get('attachments')` 接的，
+本插件照同样的方式接即可。
+
+### 修复
+
+- `PiAiAdapter` 现在接上 `attachments` 服务（`ctx.get('attachments')`，由
+  `dsh-base` 里的 `attachment-local` 提供）。
+- 同时接上 `resolveImageAccess`，把附件的宿主路径映射进当前工具执行世界，
+  模型因此能拿到「归一化副本」的只读路径。宿主 `dsh-llm` 没有导出
+  `resolveImageAttachmentAccess` 时（老版本）自动降级为 `undefined`，
+  图片本体照常转发。
+- 新增 `buildImageHooks()` 并补单测：这两个钩子漏传过一次，且症状是
+  「错误发生在发请求之前、日志全无」，必须能被回归测试盯住。
+
+### 顺带修正的过时文档
+
+0.4.0 起桥接就按标准 OpenAI 的 `image_url` 转发图片，网关实测能真正识图
+（8×8 纯蓝 PNG：带图答「蓝色」，无图答「无法确定」）。但设置面板和
+INSTALL.md 里还写着「桥接只转发文本、图片会被丢弃」，把用户往「功能不存在」
+的方向带。现已改为如实描述：
+
+- 设置面板：`网关支持图片输入` / 提示语说明可直接附图
+- INSTALL.md：删掉「图片能标注、不能真发」，改为「图片只在部分模型上可用」
+- FAQ 第 7 条：补上本次报错的成因与判定方式（区分「插件 bug」与「模型不支持」）
+
+### 升级后
+
+装好重启 DSH 即可发图。只有网关标了 `supports_images` 的模型能收图；
+音频、`file` 这类网关不认的 part 仍返回 `400 unsupported_content`。
+
 ## 0.12.1 — 2026-11-28
 
 修一个只在 scoped 包名下出现的回归：设置页左侧的「码道连接器」入口不见了，

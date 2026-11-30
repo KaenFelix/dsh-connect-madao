@@ -3,7 +3,7 @@ import { test } from 'node:test'
 
 import { buildProviderModel } from '../src/host-patch.ts'
 import { applyModelSelection, mergeProviderConfig, selectModels, stripLegacyProvider } from '../src/model-config.ts'
-import { buildPiModel } from '../src/native-provider.ts'
+import { buildImageHooks, buildPiModel } from '../src/native-provider.ts'
 import { normalizeSettings } from '../src/settings.ts'
 import type { ModelInfo } from '../src/models.ts'
 
@@ -198,4 +198,30 @@ test('stripLegacyProvider：只删 madao，保留同一行的其它 provider', (
   assert.equal(stripLegacyProvider({ providers: { 'ark-coding-plan': {} } }), undefined)
   assert.equal(stripLegacyProvider(undefined), undefined)
   assert.equal(stripLegacyProvider({}), undefined)
+})
+
+test('buildImageHooks：接上宿主 attachments 服务，图片不再被 adapter 提前拒绝', () => {
+  const store = { imageHostPath: () => '/host/a.png' }
+  let seenRef: unknown
+  const access = (_attachments: unknown, _map: unknown, ref: unknown) => {
+    seenRef = ref
+    return { readonlyPath: '/world/a.png' }
+  }
+  const ctx = {
+    get: (name: string) =>
+      name === 'attachments' ? store : name === 'fs' ? { processPathFromHostPath: () => '/world/a.png' } : undefined,
+  }
+
+  const hooks = buildImageHooks(ctx, access)
+  // 关键：必须是「拿到 store」，否则 PiAiAdapter 会抛
+  // `pi-ai image input requires the durable attachment service`。
+  assert.equal(hooks.resolveAttachments(), store)
+  assert.deepEqual(hooks.resolveImageAccess(store, { attachmentId: 'abc' }), { readonlyPath: '/world/a.png' })
+  assert.deepEqual(seenRef, { attachmentId: 'abc' })
+})
+
+test('buildImageHooks：宿主没装配 attachments 时如实返回 undefined', () => {
+  const hooks = buildImageHooks({ get: () => undefined }, undefined)
+  assert.equal(hooks.resolveAttachments(), undefined)
+  assert.equal(hooks.resolveImageAccess({}, {}), undefined)
 })
