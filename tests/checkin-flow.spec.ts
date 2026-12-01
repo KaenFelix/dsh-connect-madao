@@ -208,3 +208,40 @@ test('queryCheckin 返回结构是 0.9.1 的超集（面板依赖的字段一个
   assert.equal(s.campaignId, DAILY_CHECKIN_CAMPAIGN)
   assert.ok(Array.isArray(s.campaigns), 'campaigns 数组必须存在')
 })
+test('claimCheckin：CLAIMED 真的补 confirm，并把对外状态推进到 CONFIRMED', async () => {
+  const { client, calls } = fakeClient([
+    { campaignId: 34, title: '每日签到领100积分', type: 'USER_LOGIN', extra: { triggerEvent: 'user.login' }, status: 'CLAIMED', claimable: false },
+  ])
+  const r = await claimCheckin(client)
+
+  // 以前这里只在文案里说「已自动补 confirm」，实际上一个请求都没发。
+  assert.deepEqual(paths(calls), ['/v1/ops/confirm'])
+  assert.equal(r.claimed, false)
+  assert.equal(r.status, 'CONFIRMED')
+  assert.match(r.reason, /已补确认/)
+  assert.match(r.reason, /status=CONFIRMED/)
+})
+
+test('claimCheckin：CLAIMED 补 confirm 失败时如实说「下轮再试」，状态不假装推进', async () => {
+  const { client, calls } = fakeClient(
+    [{ campaignId: 34, title: '每日签到领100积分', type: 'USER_LOGIN', extra: { triggerEvent: 'user.login' }, status: 'CLAIMED', claimable: false }],
+    { confirmCode: 500 },
+  )
+  const r = await claimCheckin(client)
+
+  assert.deepEqual(paths(calls), ['/v1/ops/confirm'])
+  assert.equal(r.status, 'CLAIMED')
+  assert.match(r.reason, /补确认失败/)
+  assert.match(r.reason, /status=CLAIMED/)
+})
+
+test('claimCheckin：CONFIRMED / CONSUMED 不会对上游重复 confirm', async () => {
+  for (const status of ['CONFIRMED', 'CONSUMED']) {
+    const { client, calls } = fakeClient([
+      { campaignId: 34, title: '每日签到领100积分', type: 'USER_LOGIN', extra: { triggerEvent: 'user.login' }, status, claimable: false },
+    ])
+    const r = await claimCheckin(client)
+    assert.equal(r.claimed, false)
+    assert.deepEqual(paths(calls), [], `${status} 不该再发 confirm`)
+  }
+})

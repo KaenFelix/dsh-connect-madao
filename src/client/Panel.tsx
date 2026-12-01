@@ -47,6 +47,25 @@ function formatTokens(value: number | undefined): string {
 /** 上下文上限可选项：只允许往下调，网关值永远是第一个。 */
 const CONTEXT_PRESETS = [1048576, 524288, 262144, 131072, 65536]
 
+/**
+ * 自动签到「上次」的时间标签：今天/昨天只显示时分，更早的补上月日。
+ *
+ * lastRunAt 已经是本机时区的 epoch ms，这里不要再用 toISOString ——
+ * 那是 UTC，会把凌晨 00:13 的签到显示成「昨天」。
+ */
+function autoStamp(t: (key: string, vars?: Record<string, unknown>) => string, at: number | null): string {
+  if (typeof at !== 'number' || !Number.isFinite(at)) return ''
+  const d = new Date(at)
+  const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  const now = new Date()
+  const sameDay = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+  if (sameDay(d, now)) return t('checkin.autoToday', { time })
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+  if (sameDay(d, yesterday)) return t('checkin.autoYesterday', { time })
+  return t('checkin.autoAt', { date: `${d.getMonth() + 1}-${d.getDate()}`, time })
+}
+
 function contextChoices(real: number): number[] {
   return [real, ...CONTEXT_PRESETS.filter((preset) => preset < real)]
 }
@@ -977,9 +996,15 @@ export function CodeArtsPanel({ t }: PanelProps) {
             </div>
             {uiSettings.autoCheckin && (
               <div style={{ ...S.hint, margin: '8px 0 0', fontSize: 11 }}>
-                {autoState?.lastMessage
-                  ? `${t('checkin.autoLast')}${autoState.lastMessage}`
-                  : t('checkin.autoIdle')}
+                {autoState?.lastMessage ? (
+                  <>
+                    {t('checkin.autoLast')}
+                    {autoState.lastRunAt != null ? `${autoStamp(t, autoState.lastRunAt)} · ` : ''}
+                    {autoState.lastMessage}
+                  </>
+                ) : (
+                  t('checkin.autoIdle')
+                )}
               </div>
             )}
           </div>

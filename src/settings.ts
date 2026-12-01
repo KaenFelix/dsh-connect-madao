@@ -67,14 +67,23 @@ function normalizeCaps(raw: unknown): Record<string, number> {
 }
 
 /**
+ * DSH 数据目录：`$DSH_HOME`（未设时为 `~/.dsh`）。
+ *
+ * 插件自己的几个 JSON 都放这里，别再各算各的。
+ *
+ * @param env 环境变量（测试注入用）
+ */
+export function dshHome(env: NodeJS.ProcessEnv = process.env): string {
+  return typeof env.DSH_HOME === 'string' && env.DSH_HOME.length > 0 ? env.DSH_HOME : join(homedir(), '.dsh')
+}
+
+/**
  * 设置文件路径。
  *
  * @param env 环境变量（测试注入用）
  */
 export function settingsPath(env: NodeJS.ProcessEnv = process.env): string {
-  const home =
-    typeof env.DSH_HOME === 'string' && env.DSH_HOME.length > 0 ? env.DSH_HOME : join(homedir(), '.dsh')
-  return join(home, SETTINGS_FILENAME)
+  return join(dshHome(env), SETTINGS_FILENAME)
 }
 
 /**

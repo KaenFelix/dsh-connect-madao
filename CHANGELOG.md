@@ -2,6 +2,40 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 0.13.2 — 2026-12-01
+
+「自动签到明明每天在领，看上去却像没跑」的一组可见性修复，外加一个真的没执行的 confirm。
+
+### 修复
+
+- **`claimCheckin` 对 `CLAIMED` 只说不做。** 状态是「已领未确认」时，返回文案写着
+  「已自动补 confirm」，实际一个 `/v1/ops/confirm` 都没发；自动签到走的正是这个
+  函数，于是活动会永远卡在 `CLAIMED`（只有面板的「领全部」会补）。现在真的补，
+  成功把对外状态推进到 `CONFIRMED`，失败如实说「补确认失败，下轮再试」。
+- **凭据未就绪不再占掉 15 分钟节流窗口。** 以前启动期 `getClient()` 返回 null
+  也会记 `lastAttemptAt`，下一次真实领取要再等 15 分钟。
+- **自动签到状态重启即归零。** `runs / claims / lastRunAt / lastResult` 只存在内存，
+  DSH 一重启面板就退回「还没有运行过」。现在落到
+  `$DSH_HOME/dsh-connect-madao-checkin.json`（临时文件 + rename，0o600），
+  只接回**当天**的记录，跨天不会把昨天的「今日已领取」搬到今天的面板上。
+- **日志只有成功才有行。** 现在每天每种结果至少写一行（`auto-checkin OK / already /
+  skip / ERROR`），同一结果不重复刷；面板显示「上次：今天 10:51 · 今日已领取」，
+  而不是只有一句没有时间的文案。客户端补了 `checkin.autoToday / autoYesterday /
+  autoAt` 三个文案键（中英）。
+
+### 测试
+
+- `tests/auto-checkin.spec.ts`：领取一次、15 分钟节流、重启接回当天状态、
+  跨天不接旧结果、凭据未就绪不占窗口、开关关闭不请求上游、落盘归一化。
+- `tests/checkin-flow.spec.ts`：`CLAIMED` 真的补 confirm、失败不假装推进、
+  `CONFIRMED / CONSUMED` 不重复 confirm。
+
+### 文档
+
+- FAQ 第 10 节还写着「插件不会自动签到」，INSTALL 还写着「没有自动签到 /
+  接口全 404」，都是 0.9.x 的遗留；已按 0.10.0+ 的实际行为重写，并说明日志
+  时间戳是 **UTC**（凌晨 00:13 的签到写成前一天的 `16:13Z`）。
+
 ## 0.13.1 — 2026-11-30
 
 「模型」页的每一行重新排版。原来的眼睛图标只有支持的模型才有，不支持的模型
